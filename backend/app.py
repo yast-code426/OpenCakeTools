@@ -148,7 +148,8 @@ class Backend:
     # ------------------------------------------------------------------
     def start_proxy(self) -> None:
         if self.state.running:
-            raise ValueError("代理已在运行，请先停止。")
+            self.state.log("info", "代理已在运行，忽略重复启动。")
+            return
         server = self.state.find_server(self.state.selected_key)
         if server is None:
             raise ValueError("请先选择服务器。")

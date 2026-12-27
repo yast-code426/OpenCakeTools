@@ -10,12 +10,14 @@ CakeTools 的开源分支。面向 Minecraft Java 版的本地代理工具，自
 
 **后端已换成 Python（标准库，零依赖），前端沿用 C# 版原文件** —— 后端直接读取 `src/CakeTools.WebGui.*`，仓库里只有这一份前端，不存在副本漂移；同一套 `/api` 契约、同样的 CSP nonce 机制。
 
-![Python 后端运行效果](docs/python-backend.png)
+| 打开控制台 | 启动代理后 |
+|---|---|
+| ![连接页](docs/python-backend-connect.png) | ![运行中](docs/python-backend.png) |
 
 ## 功能
 
 - **本地端口转发**：监听 `127.0.0.1:25565`，把客户端连接接到目标服务器；建立连接前解析握手包，日志里直接看到协议号、目标主机和 next_state。
-- **两种工作模式**：`full-detach`（自有账号直连）与 `packet-forwarding`（客户端留在本地、连接改道）——切换开关保留，注入能力未移植。
+- **三种模式开关保留**：`full-detach`（直连）/ `native-launch`（白端）/ `package-forwarding`（包转发）。后两种需要注入官方客户端，Python 后端不做注入，会按直连处理并在日志里提示。
 - **Web 控制台**：仅监听回环地址，一次性启动密钥换 Cookie，所有写操作校验 `X-Cake-CSRF`，CSP/`X-Frame-Options`/`no-referrer` 与原版一致。
 - **状态契约不变**：`GET /api/state` 返回与 C# `WebState` 完全相同的字段集，前端零改动。
 - **服务器配置**：`servers.json` 维护目标列表，支持多服务器切换。
