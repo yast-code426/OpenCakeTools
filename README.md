@@ -8,7 +8,7 @@
 
 CakeTools 的开源分支。面向 Minecraft Java 版的本地代理工具，自带 Web 控制台。
 
-**后端已换成 Python（标准库，零依赖），前端一行未改** —— 同一份 React bundle、同一套 `/api` 契约、同样的 CSP nonce 机制。
+**后端已换成 Python（标准库，零依赖），前端沿用 C# 版原文件** —— 后端直接读取 `src/CakeTools.WebGui.*`，仓库里只有这一份前端，不存在副本漂移；同一套 `/api` 契约、同样的 CSP nonce 机制。
 
 ![Python 后端运行效果](docs/python-backend.png)
 
@@ -70,10 +70,9 @@ python backend/app.py --config servers.json
 
 ```
 backend/                               Python 后端（默认）
-  app.py                               HTTP 服务 + /api 路由
+  app.py                               HTTP 服务 + /api 路由 + 静态资源解析
   proxy.py                             本地端口转发（asyncio）
   state.py                             状态机与 WebState 快照
-  web/                                 前端资源（原样取自 C# 版）
   servers.example.json                 服务器配置示例
 src/                                   反编译还原的完整 C# 工程（参考实现）
   CakeTools/                           主程序（Web 控制台、代理、鉴权、代理转发）
@@ -88,7 +87,7 @@ src/                                   反编译还原的完整 C# 工程（参�
   CakeTools.Native.hwid.dll            硬件标识组件
   CakeTools.Forwarding.injector.exe    注入器
   CakeTools.Agent.relay.jar            Java 侧 relay agent
-  CakeTools.WebGui.*                   内嵌前端（React + MUI）
+  CakeTools.WebGui.*                   前端（React + MUI），Python 后端直接读取这几个文件
   CakeTools.Registries.*.bin           1.21.4 注册表快照
 app/
   managed/CakeTools.dll                从发布包中提取的主程序集

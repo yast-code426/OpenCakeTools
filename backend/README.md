@@ -1,6 +1,6 @@
 # Python 后端
 
-前端（`web/`）与原版**完全一致**，一个字节都没改：同一份 `index.html`、同一个 React bundle、同一套 CSP nonce 占位符。区别只在后端——这里用 Python 标准库重写了 HTTP 服务、会话校验与端口转发代理。
+前端**沿用 C# 版原文件**：不复制、不重打包，运行时直接读仓库 `src/` 下从 `CakeTools.exe` 还原出来的那三个文件（`CakeTools.WebGui.index.html`、`CakeTools.WebGui.assets.index-BZ11rRRq.js`、`CakeTools.WebGui.assets.favicon-BkcZ7l9T.svg`）。仓库里只有这一份前端，改不动也漂移不了。后端则用 Python 标准库重写了 HTTP 服务、会话校验与端口转发。
 
 ```
 backend/
@@ -8,9 +8,6 @@ backend/
 ├── proxy.py               本地端口转发代理（asyncio，VarInt 握手解析）
 ├── state.py               状态机与 WebState 快照（字段与 C# 版一致）
 ├── servers.json           目标服务器配置（示例：servers.example.json）
-├── web/                   前端，原样取自 src/CakeTools.WebGui.*
-│   ├── index.html
-│   └── assets/{index-BZ11rRRq.js, favicon-BkcZ7l9T.svg}
 └── README.md
 ```
 
@@ -21,7 +18,22 @@ backend/
 python backend/app.py                     # 随机端口，自动打开浏览器
 python backend/app.py --port 8787          # 固定端口
 python backend/app.py --config servers.json --no-browser
+python backend/app.py --frontend-dir ./src    # 指定 C# 版前端所在目录
 ```
+
+前端目录默认取仓库根的 `src/`，也可用环境变量 `CAKE_FRONTEND_DIR` 覆盖。启动时若找不到 `CakeTools.WebGui.index.html` 会直接报错退出，不会静默返回空白页。
+
+### 静态资源如何映射
+
+前端是 ILSpy 导出的扁平命名，请求路径按下面顺序翻译，两条都在前端目录内，`..` 逃逸一律 404：
+
+| 请求 | 命中文件 |
+|---|---|
+| `GET /` 或 `/index.html` | `CakeTools.WebGui.index.html` |
+| `GET /assets/index-BZ11rRRq.js` | `CakeTools.WebGui.assets.index-BZ11rRRq.js` |
+| `GET /assets/favicon-BkcZ7l9T.svg` | `CakeTools.WebGui.assets.favicon-BkcZ7l9T.svg` |
+
+`index.html` 里的 `__CAKE_CSP_NONCE__` 占位符按请求替换成随机 nonce，并只下发一条带该 nonce 的 CSP（不重复下发默认策略，否则两个策略取交集会把内联样式挡掉）。
 
 启动后控制台会打印形如 `http://127.0.0.1:8787/#key=…` 的地址，`#key` 是本次启动的一次性密钥，用于换取会话 Cookie —— 与原版 `launchKey` 的机制一致。
 

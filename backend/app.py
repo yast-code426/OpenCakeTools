@@ -35,7 +35,12 @@ import proxy as proxy_mod  # noqa: E402
 import state as state_mod  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-WEB_ROOT = os.path.join(HERE, "web")
+
+# 前端沿用 C# 版：直接读 src/ 里从 CakeTools.exe 还原出来的原始资源文件，
+# 不再在 backend/ 下另存一份拷贝。布局是 ILSpy 导出的扁平命名
+# （CakeTools.WebGui.index.html、CakeTools.WebGui.assets.<name>）。
+FRONTEND_MARKER = "CakeTools.WebGui.index.html"
+FRONTEND_DIR = os.environ.get("CAKE_FRONTEND_DIR") or os.path.join(os.path.dirname(HERE), "src")
 
 MIME = {
     ".html": "text/html; charset=utf-8",
@@ -47,6 +52,25 @@ MIME = {
     ".json": "application/json; charset=utf-8",
     ".map": "application/json; charset=utf-8",
 }
+
+
+def resolve_asset(rel: str) -> str | None:
+    """把请求路径映射到 C# 版前端资源文件，找不到返回 None。
+
+    依次尝试 ILSpy 扁平命名（CakeTools.WebGui.assets.x.js）与常规目录布局
+    （assets/x.js），两者都在 FRONTEND_DIR 内，路径逃逸一律拒绝。
+    """
+    root = os.path.abspath(FRONTEND_DIR)
+    if not os.path.isfile(os.path.join(root, FRONTEND_MARKER)):
+        return None
+    flat = "CakeTools.WebGui." + rel.replace("/", ".")
+    for candidate in (flat, rel):
+        target = os.path.normpath(os.path.join(root, candidate))
+        if not target.startswith(root + os.sep):
+            continue
+        if os.path.isfile(target):
+            return target
+    return None
 
 NOT_PORTED = {
     "/api/login": "平台账号登录依赖网易 x19/g79 鉴权链，Python 后端未移植。",
@@ -169,13 +193,15 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-        self.send_header(
-            "Content-Security-Policy",
-            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-            "font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; "
-            "frame-ancestors 'none'; object-src 'none'",
-        )
-        for key, value in (extra or {}).items():
+        extra = extra or {}
+        if "Content-Security-Policy" not in extra:
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+                "font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; "
+                "frame-ancestors 'none'; object-src 'none'",
+            )
+        for key, value in extra.items():
             self.send_header(key, value)
         self.end_headers()
         if self.command != "HEAD":
@@ -268,9 +294,9 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------------------------------------------------------- 静态资源
     def _serve_asset(self, path: str) -> None:
-        rel = unquote(path).lstrip("/")
-        target = os.path.normpath(os.path.join(WEB_ROOT, rel))
-        if not target.startswith(os.path.abspath(WEB_ROOT)) or not os.path.isfile(target):
+        rel = unquote(path).lstrip("/") or "index.html"
+        target = resolve_asset(rel)
+        if not target:
             self._send(404, b"not found", "text/plain; charset=utf-8")
             return
         ext = os.path.splitext(target)[1].lower()
@@ -372,12 +398,21 @@ def free_port() -> int:
 
 
 def main() -> None:
+    global FRONTEND_DIR
     parser = argparse.ArgumentParser(description="OpenCakeTools Python 后端")
     parser.add_argument("--port", type=int, default=0, help="监听端口，默认随机")
     parser.add_argument("--config", default=os.path.join(HERE, "servers.json"), help="服务器配置文件")
     parser.add_argument("--no-browser", action="store_true", help="不自动打开浏览器")
+    parser.add_argument("--frontend-dir", default=FRONTEND_DIR, help="前端资源目录，默认 ../src（C# 版原文件）")
     parser.add_argument("--version", default="1.0.0")
     args = parser.parse_args()
+
+    FRONTEND_DIR = args.frontend_dir
+    if not os.path.isfile(os.path.join(FRONTEND_DIR, FRONTEND_MARKER)):
+        raise SystemExit(
+            f"找不到 C# 版前端：{os.path.join(FRONTEND_DIR, FRONTEND_MARKER)}\n"
+            "请从仓库根目录运行，或用 --frontend-dir 指向包含 CakeTools.WebGui.* 的目录。"
+        )
 
     servers = state_mod.load_servers(args.config)
     port = args.port or free_port()
@@ -393,6 +428,7 @@ def main() -> None:
     print("OpenCakeTools (Python) 已启动")
     print(f"  控制台：{url}")
     print(f"  服务器：{len(servers)} 个（{args.config}）")
+    print(f"  前端：{os.path.relpath(FRONTEND_DIR, HERE)}（C# 版原文件，未做改动）")
     print("  Ctrl+C 退出")
     if not args.no_browser:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
