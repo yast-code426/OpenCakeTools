@@ -2,8 +2,8 @@
 
 [![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-orange.svg)](https://github.com/the-shop/mitnc)
 [![.NET](https://img.shields.io/badge/.NET-8.0-512BD4.svg)](https://dotnet.microsoft.com/)
-[![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D4.svg)]
-[![Minecraft](https://img.shields.io/badge/Minecraft-1.7.10%20%E2%80%93%2026.1-62B47A.svg)]
+[![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D4.svg)](#运行环境)
+[![Minecraft](https://img.shields.io/badge/Minecraft-1.7.10%20%E2%80%93%2026.1-62B47A.svg)](#协议支持)
 [![Release](https://img.shields.io/badge/release-latest-success.svg)](../../releases)
 
 CakeTools 的开源分支。面向 Minecraft Java 版的本地代理与包转发工具，自带 Web 控制台，全部组件内置、离线可用。
