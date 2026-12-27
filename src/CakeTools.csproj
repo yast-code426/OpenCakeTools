@@ -1,0 +1,68 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <AssemblyName>CakeTools</AssemblyName>
+    <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>netcoreapp8.0</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+  <PropertyGroup>
+    <LangVersion>12.0</LangVersion>
+    <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <PropertyGroup>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <RootNamespace />
+  </PropertyGroup>
+  <ItemGroup>
+    <None Remove="CakeTools.Native.proxy1201.dll" />
+    <None Remove="CakeTools.Native.proxy1218.dll" />
+    <None Remove="CakeTools.Native.proxy12111.dll" />
+    <None Remove="CakeTools.Native.hwid.dll" />
+    <None Remove="CakeTools.Forwarding.injector.exe" />
+    <None Remove="CakeTools.Agent.relay.jar" />
+    <None Remove="CakeTools.Bedrock.java_blocks_1214.tsv" />
+    <None Remove="CakeTools.Bedrock.bedrock_block_palette.tsv" />
+    <None Remove="CakeTools.Registries.minecraft_banner_pattern.bin" />
+    <None Remove="CakeTools.Registries.minecraft_chat_type.bin" />
+    <None Remove="CakeTools.Registries.minecraft_damage_type.bin" />
+    <None Remove="CakeTools.Registries.minecraft_dimension_type.bin" />
+    <None Remove="CakeTools.Registries.minecraft_enchantment.bin" />
+    <None Remove="CakeTools.Registries.minecraft_instrument.bin" />
+    <None Remove="CakeTools.Registries.minecraft_jukebox_song.bin" />
+    <None Remove="CakeTools.Registries.minecraft_painting_variant.bin" />
+    <None Remove="CakeTools.Registries.minecraft_trim_material.bin" />
+    <None Remove="CakeTools.Registries.minecraft_trim_pattern.bin" />
+    <None Remove="CakeTools.Registries.minecraft_wolf_variant.bin" />
+    <None Remove="CakeTools.Registries.minecraft_worldgen_biome.bin" />
+    <None Remove="CakeTools.Registries.tags.bin" />
+    <None Remove="CakeTools.WebGui.assets.favicon-BkcZ7l9T.svg" />
+    <None Remove="CakeTools.WebGui.assets.index-BZ11rRRq.js" />
+    <None Remove="CakeTools.WebGui.index.html" />
+    <EmbeddedResource Include="CakeTools.Native.proxy1201.dll" LogicalName="CakeTools.Native.proxy1201.dll" />
+    <EmbeddedResource Include="CakeTools.Native.proxy1218.dll" LogicalName="CakeTools.Native.proxy1218.dll" />
+    <EmbeddedResource Include="CakeTools.Native.proxy12111.dll" LogicalName="CakeTools.Native.proxy12111.dll" />
+    <EmbeddedResource Include="CakeTools.Native.hwid.dll" LogicalName="CakeTools.Native.hwid.dll" />
+    <EmbeddedResource Include="CakeTools.Forwarding.injector.exe" LogicalName="CakeTools.Forwarding.injector.exe" />
+    <EmbeddedResource Include="CakeTools.Agent.relay.jar" LogicalName="CakeTools.Agent.relay.jar" />
+    <EmbeddedResource Include="CakeTools.Bedrock.java_blocks_1214.tsv" LogicalName="CakeTools.Bedrock.java_blocks_1214.tsv" />
+    <EmbeddedResource Include="CakeTools.Bedrock.bedrock_block_palette.tsv" LogicalName="CakeTools.Bedrock.bedrock_block_palette.tsv" />
+    <EmbeddedResource Include="CakeTools.Registries.minecraft_banner_pattern.bin" LogicalName="CakeTools.Registries.minecraft_banner_pattern.bin" />
+    <EmbeddedResource Include="CakeTools.Registries.minecraft_chat_type.bin" LogicalName="CakeTools.Registries.minecraft_chat_type.bin" />
+    <EmbeddedResource Include="CakeTools.Registries.minecraft_damage_type.bin" LogicalName="CakeTools.Registries.minecraft_damage_type.bin" />
+    <EmbeddedResource Include="CakeTools.Registries.minecraft_dimension_type.bin" LogicalName="CakeTools.Registries.minecraft_dimension_type.bin" />
+    <EmbeddedResource Include="CakeTools.Registries.minecraft_enchantment.bin" LogicalName="CakeTools.Registries.minecraft_enchantment.bin" />
+    <EmbeddedResource Include="CakeTools.Registries.minecraft_instrument.bin" LogicalName="CakeTools.Registries.minecraft_instrument.bin" />
+    <EmbeddedResource Include="CakeTools.Registries.minecraft_jukebox_song.bin" LogicalName="CakeTools.Registries.minecraft_jukebox_song.bin" />
+    <EmbeddedResource Include="CakeTools.Registries.minecraft_painting_variant.bin" LogicalName="CakeTools.Registries.minecraft_painting_variant.bin" />
+    <EmbeddedResource Include="CakeTools.Registries.minecraft_trim_material.bin" LogicalName="CakeTools.Registries.minecraft_trim_material.bin" />
+    <EmbeddedResource Include="CakeTools.Registries.minecraft_trim_pattern.bin" LogicalName="CakeTools.Registries.minecraft_trim_pattern.bin" />
+    <EmbeddedResource Include="CakeTools.Registries.minecraft_wolf_variant.bin" LogicalName="CakeTools.Registries.minecraft_wolf_variant.bin" />
+    <EmbeddedResource Include="CakeTools.Registries.minecraft_worldgen_biome.bin" LogicalName="CakeTools.Registries.minecraft_worldgen_biome.bin" />
+    <EmbeddedResource Include="CakeTools.Registries.tags.bin" LogicalName="CakeTools.Registries.tags.bin" />
+    <EmbeddedResource Include="CakeTools.WebGui.assets.favicon-BkcZ7l9T.svg" LogicalName="CakeTools.WebGui.assets\favicon-BkcZ7l9T.svg" />
+    <EmbeddedResource Include="CakeTools.WebGui.assets.index-BZ11rRRq.js" LogicalName="CakeTools.WebGui.assets\index-BZ11rRRq.js" />
+    <EmbeddedResource Include="CakeTools.WebGui.index.html" LogicalName="CakeTools.WebGui.index.html" />
+  </ItemGroup>
+  <ItemGroup />
+</Project>
