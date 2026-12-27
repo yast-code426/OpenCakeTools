@@ -1,51 +1,81 @@
 # OpenCakeTools
 
 [![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-orange.svg)](https://github.com/the-shop/mitnc)
-[![.NET](https://img.shields.io/badge/.NET-8.0-512BD4.svg)](https://dotnet.microsoft.com/)
-[![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D4.svg)](#运行环境)
+[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://www.python.org/)
+[![Deps](https://img.shields.io/badge/dependencies-none-brightgreen.svg)](#运行环境)
 [![Minecraft](https://img.shields.io/badge/Minecraft-1.7.10%20%E2%80%93%2026.1-62B47A.svg)](#协议支持)
 [![Release](https://img.shields.io/badge/release-latest-success.svg)](../../releases)
 
-CakeTools 的开源分支。面向 Minecraft Java 版的本地代理与包转发工具，自带 Web 控制台，全部组件内置、离线可用。
+CakeTools 的开源分支。面向 Minecraft Java 版的本地代理工具，自带 Web 控制台。
+
+**后端已换成 Python（标准库，零依赖），前端一行未改** —— 同一份 React bundle、同一套 `/api` 契约、同样的 CSP nonce 机制。
+
+![Python 后端运行效果](docs/python-backend.png)
 
 ## 功能
 
-- **两种工作模式**：本地代理（自有账号直连目标服）与包转发（保留你自己的客户端，把连接改道到本地端口）。
-- **多版本协议**：登录层覆盖 1.7.10 → 26.1 的协议号白名单（`5, 47, 107 … 775`），非白名单协议明确拒绝而不是猜字段。
-- **Web 控制台**：Kestrel 仅监听 `127.0.0.1`，随机端口，浏览器里完成账号、服务器、角色、代理的所有操作。
-- **平台账号**：支持网易中国版 Java 版（`x19`）与基岩版（`g79`）账号登录、服务器目录与角色管理，另含 4399 渠道 OAuth。
-- **基岩版转发**：内置 RakNet 与基岩协议实现，支持 Java ↔ 基岩方块与注册表对齐。
-- **资源包策略**：默认透明转发；可关闭，关闭时按协议 772 / 774 的 packet id 精确拦截，不伪造加载成功。
-- **诊断**：内置网络日志（脱敏后写入程序目录 `res.txt`）、连接诊断与逐阶段耗时。
+- **本地端口转发**：监听 `127.0.0.1:25565`，把客户端连接接到目标服务器；建立连接前解析握手包，日志里直接看到协议号、目标主机和 next_state。
+- **两种工作模式**：`full-detach`（自有账号直连）与 `packet-forwarding`（客户端留在本地、连接改道）——切换开关保留，注入能力未移植。
+- **Web 控制台**：仅监听回环地址，一次性启动密钥换 Cookie，所有写操作校验 `X-Cake-CSRF`，CSP/`X-Frame-Options`/`no-referrer` 与原版一致。
+- **状态契约不变**：`GET /api/state` 返回与 C# `WebState` 完全相同的字段集，前端零改动。
+- **服务器配置**：`servers.json` 维护目标列表，支持多服务器切换。
+- **零依赖**：Python 标准库 `http.server` + `asyncio`，`pip install` 都不需要。
 
 ## 运行环境
 
 | 项目 | 要求 |
 |---|---|
-| 系统 | Windows 10 / 11 x64 |
-| 运行时 | .NET 8（自包含发布包无需单独安装） |
-| 端口 | 本机回环端口，自动分配 |
+| Python | 3.10+（只用标准库） |
+| 系统 | Windows / macOS / Linux 均可 |
+| 端口 | 本机回环端口，默认自动分配 |
 
 ## 快速开始
 
-1. 从 [Releases](../../releases) 下载最新自包含包并解压。
-2. 运行 `CakeTools.exe`，浏览器会自动打开控制台；没有自动打开时，看控制台窗口输出的 `http://127.0.0.1:<端口>`。
-3. 登录平台账号 → 选择服务器 → 选角色 → 启动代理 → 用本地端口进服。
-
-## 从源码构建
-
 ```bash
-git clone https://github.com/yast-code426/OpenCakeTools.git
-cd OpenCakeTools
-dotnet publish src/CakeTools.csproj -c Release -r win-x64 --self-contained true
+python backend/app.py                 # 随机端口，自动打开浏览器
+python backend/app.py --port 8787     # 固定端口
+python backend/app.py --config servers.json
 ```
 
-产物在 `src/bin/Release/net8.0/win-x64/publish/`。工程为 `Microsoft.NET.Sdk.Web`、`net8.0`、`x64`、`LangVersion 12`，依赖只有 BCL。
+控制台会打印 `http://127.0.0.1:<端口>/#key=…`，`#key` 是本次启动的一次性密钥，用来换取会话 Cookie（等价于原版的 `launchKey`）。
+
+## 配置服务器
+
+`backend/servers.json`：
+
+```json
+{
+  "servers": [
+    { "key": "my", "name": "我的服务器", "host": "mc.example.com", "port": 25565,
+      "summary": "1.21.11 生存", "versions": ["1.21.11"] }
+  ]
+}
+```
+
+## 已实现 / 未移植
+
+| 能力 | 状态 |
+|---|---|
+| 前端渲染、CSP nonce、会话引导、CSRF（`X-Cake-CSRF`） | ✅ |
+| `GET /api/state` 全字段快照（与 C# `WebState` 一一对应） | ✅ |
+| 本地端口转发（握手解析 + 透明字节转发） | ✅ |
+| 服务器选择、工作模式、资源包策略、网络日志、启动/停止、退出 | ✅ |
+| 平台账号登录（网易 x19 / g79）、服务器目录、角色管理 | ❌ 501 |
+| 包转发（DLL 注入）、原生依赖、启动器桥接 | ❌ 501 |
+| 基岩版（RakNet）转发、Edition 切换、自更新 | ❌ 501 |
+
+501 返回 `{"error": "原因"}`，前端会显示在状态栏，不会白屏。未移植项的原因与取舍见 [backend/README.md](backend/README.md)。
 
 ## 目录结构
 
 ```
-src/                                   反编译还原的完整 C# 工程
+backend/                               Python 后端（默认）
+  app.py                               HTTP 服务 + /api 路由
+  proxy.py                             本地端口转发（asyncio）
+  state.py                             状态机与 WebState 快照
+  web/                                 前端资源（原样取自 C# 版）
+  servers.example.json                 服务器配置示例
+src/                                   反编译还原的完整 C# 工程（参考实现）
   CakeTools/                           主程序（Web 控制台、代理、鉴权、代理转发）
     WebGuiHost.cs                      Kestrel + /api/* 路由
     MinecraftProxy.cs                  Java 版协议代理
@@ -77,12 +107,14 @@ app/
 767, 768, 769, 770, 771, 772, 773, 774, 775
 ```
 
-覆盖 1.7.10 至 26.1 系列；未核对的协议（含 4、108、485、776、777 与未知快照）直接拒绝，不猜登录字段。
+覆盖 1.7.10 至 26.1 系列；未核对的协议（含 4、108、485、776、777 与未知快照）在参考实现里直接拒绝。
+
+Python 后端的转发是透明隧道，不做版本裁决——协议号只用于日志与诊断，能不能进服由目标服务器决定。
 
 ## 说明
 
-- 远程组件与授权校验已移除，所有原生组件随包内置，断网可用。
-- 账号凭据使用 Windows DPAPI 加密保存在本机，不上传。
+- Python 后端不保存任何账号凭据，也不联网上报；`servers.json` 只存目标地址。
+- 原版的远程授权校验与心跳已移除；原生组件仍保留在 `src/` 供参考，Python 后端不加载它们。
 - 本项目基于 CakeTools 整理发布，**已获得原作者许可**；原始实现版权归原作者所有。
 - 与 Mojang、Microsoft、网易均无关联。使用第三方登录方式连接服务器可能违反对应平台的用户协议，风险自负。
 

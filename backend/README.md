@@ -1,0 +1,87 @@
+# Python 后端
+
+前端（`web/`）与原版**完全一致**，一个字节都没改：同一份 `index.html`、同一个 React bundle、同一套 CSP nonce 占位符。区别只在后端——这里用 Python 标准库重写了 HTTP 服务、会话校验与端口转发代理。
+
+```
+backend/
+├── app.py                 HTTP 服务 + /api 路由（标准库 http.server）
+├── proxy.py               本地端口转发代理（asyncio，VarInt 握手解析）
+├── state.py               状态机与 WebState 快照（字段与 C# 版一致）
+├── servers.json           目标服务器配置（示例：servers.example.json）
+├── web/                   前端，原样取自 src/CakeTools.WebGui.*
+│   ├── index.html
+│   └── assets/{index-BZ11rRRq.js, favicon-BkcZ7l9T.svg}
+└── README.md
+```
+
+## 运行
+
+```bash
+# 无第三方依赖，Python 3.10+
+python backend/app.py                     # 随机端口，自动打开浏览器
+python backend/app.py --port 8787          # 固定端口
+python backend/app.py --config servers.json --no-browser
+```
+
+启动后控制台会打印形如 `http://127.0.0.1:8787/#key=…` 的地址，`#key` 是本次启动的一次性密钥，用于换取会话 Cookie —— 与原版 `launchKey` 的机制一致。
+
+## 服务器配置
+
+```json
+{
+  "servers": [
+    { "key": "my", "name": "我的服务器", "host": "mc.example.com", "port": 25565,
+      "summary": "1.21.11 生存", "versions": ["1.21.11"] }
+  ]
+}
+```
+
+`key` 会作为选择项提交给 `/api/servers/select`，`host`/`port` 是代理的真实目标。
+
+## 已实现 vs 未移植
+
+| 能力 | 状态 |
+|---|---|
+| 静态前端 + CSP nonce | ✅ 与 C# 版一致 |
+| 会话引导、Cookie、CSRF（`X-Cake-CSRF`） | ✅ 逐字节对齐 |
+| `GET /api/state` 全字段快照 | ✅ 字段与 `WebState` 一一对应 |
+| 本地端口转发（透明字节转发 + 握手解析） | ✅ 见下 |
+| 服务器选择、工作模式、资源包策略、网络日志开关 | ✅ |
+| 启动 / 停止代理、退出工具 | ✅ |
+| 平台账号登录（网易 x19/g79）、服务器目录、角色 | ❌ 返回 501 |
+| 包转发（DLL 注入）、原生依赖下载、启动器桥接 | ❌ 返回 501 |
+| 基岩版（RakNet）转发、Edition 切换 | ❌ 返回 501 |
+| 自更新 | ❌ 已移除 |
+
+501 的响应体是 `{"error": "原因"}`，前端会把它显示在状态栏，不会白屏。
+
+## 转发实现
+
+`proxy.py` 监听 `127.0.0.1:25565`（占用时自动挑空闲端口），每个客户端连接先窥探一次握手包：
+
+```
+[VarInt 长度][packet id=0x00][protocol VarInt][host String][port u16][next_state VarInt]
+```
+
+解析结果只用于日志与诊断（协议号、目标主机、next_state），**原始字节原样转发**，所以压缩、加密、login/configuration/play 状态切换都不需要理解——它是纯隧道。随后两条协程双向 `read → write`，直到任一端关闭。
+
+实测（本地假服务器）：
+
+```
+[info] 本地代理监听 127.0.0.1:25565 → 127.0.0.1:25566
+[info] 握手：协议 774，目标 localhost:25565，状态 2
+[info] ('127.0.0.1', 46392) 已接入。
+```
+
+上界：单进程 asyncio，32 连接并发上限（由 `start_server(backlog=32)` 与连接表控制），单连接不做超时裁剪以外的限速。
+
+## 与 C# 版的取舍
+
+- **没有移植**账号鉴权与注入，因为那部分依赖网易官方 SDK 语义、Windows DPAPI、JNI 注入官方客户端；在 Python 里重做既不可靠，也会把仓库重新拖回“代登录 + 反作弊对抗”的定位。
+- **保留**了全部 UI 交互路径，取消的功能用 501 明确报错，而不是静默失败。
+- 原 C# 源码仍留在 `src/`，作为协议实现与字段语义的参考。
+
+## 已知问题
+
+- `http.server` 是每连接一线程，压测下不如 Kestrel；控制台面向本机单用户，够用。
+- 浏览器首次访问若没带 `#key=`，会走 `GET /api/session` 并因为没 Cookie 得到 401 —— 与原版行为一致，重新从控制台打印的地址进入即可。
