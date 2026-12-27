@@ -172,26 +172,43 @@ class RelayProxy:
                 self._tasks.discard(task)
 
     async def _peek_handshake(self, reader: asyncio.StreamReader) -> bytes:
-        """读一个完整握手包并返回原始字节（含长度前缀），失败则返回已读部分。"""
-        try:
-            raw_len = await asyncio.wait_for(_read_varint_bytes(reader), timeout=5)
-            length = _decode_varint(raw_len)
-            if length <= 0 or length > 4096:
-                return raw_len
-            payload = await asyncio.wait_for(reader.readexactly(length), timeout=5)
+        """读开头一小段，尽力解析握手包；读到的字节一个都不能丢，全部原样转给目标服务器。
+
+        以前按长度前缀精确 ``readexactly``，遇到旧版 0xFE 探测包或分片很慢的客户端会
+        把已读字节吞掉；现在改成「边读边攒、能解析就停」，失败也只是少一条日志。
+        """
+        buf = b""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 3.0
+        while len(buf) < 4096:
+            if buf[:1] == b"\xfe":  # 旧版（≤1.6）服务器列表探测，单字节就够
+                break
+            if _handshake_complete(buf):
+                break
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                break
             try:
-                hs = parse_handshake(payload)
-                self.stats.last_protocol = hs.protocol
-                self.stats.last_host = hs.host
-                self.on_event(
-                    "info",
-                    f"握手：协议 {hs.protocol}，目标 {hs.host}:{hs.port}，状态 {hs.next_state}",
-                )
-            except ValueError:
-                pass
-            return raw_len + payload
-        except (asyncio.IncompleteReadError, asyncio.TimeoutError, ValueError):
-            return b""
+                chunk = await asyncio.wait_for(reader.read(4096), timeout=remaining)
+            except (asyncio.TimeoutError, ConnectionError):
+                break
+            if not chunk:
+                break
+            buf += chunk
+
+        if buf[:1] == b"\xfe":
+            self.on_event("info", "旧版服务器列表探测（0xFE）。")
+            return buf
+
+        hs = _try_parse_handshake(buf)
+        if hs is not None:
+            self.stats.last_protocol = hs.protocol
+            self.stats.last_host = hs.host
+            self.on_event(
+                "info",
+                f"握手：协议 {hs.protocol}，目标 {hs.host}:{hs.port}，状态 {hs.next_state}",
+            )
+        return buf
 
     async def _pipe(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, up: bool) -> None:
         try:
@@ -214,14 +231,37 @@ class RelayProxy:
                 pass
 
 
-async def _read_varint_bytes(reader: asyncio.StreamReader) -> bytes:
-    out = bytearray()
-    for _ in range(5):
-        raw = await reader.readexactly(1)
-        out += raw
-        if not raw[0] & 0x80:
-            return bytes(out)
-    raise ValueError("VarInt 过长")
+def _split_varint(buf: bytes) -> tuple[int, int] | None:
+    """从 buf 开头解一个 VarInt，返回 (值, 占用字节数)；数据不足返回 None。"""
+    num = 0
+    for i, byte in enumerate(buf[:5]):
+        num |= (byte & 0x7F) << (7 * i)
+        if not byte & 0x80:
+            return num, i + 1
+    return None
+
+
+def _handshake_complete(buf: bytes) -> bool:
+    head = _split_varint(buf)
+    if head is None:
+        return False
+    length, used = head
+    if length <= 0 or length > 4096:
+        return True  # 明显不是握手包，别再等
+    return len(buf) >= used + length
+
+
+def _try_parse_handshake(buf: bytes) -> "Handshake | None":
+    head = _split_varint(buf)
+    if head is None:
+        return None
+    length, used = head
+    if length <= 0 or len(buf) < used + length:
+        return None
+    try:
+        return parse_handshake(buf[used : used + length])
+    except ValueError:
+        return None
 
 
 def _decode_varint(data: bytes) -> int:

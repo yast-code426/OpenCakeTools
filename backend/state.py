@@ -41,14 +41,19 @@ class AppState:
         self.diagnostics: deque[dict[str, Any]] = deque(maxlen=100)
         self._seq = 0
         self.selected_key: str | None = servers[0].key if servers else None
-        self.selected_role: str | None = None
+        # 前端在「角色为空」时不会放出启动按钮，所以内置一个本地转发角色并默认选中
+        self.roles: list[dict[str, str]] = [{"key": "local", "name": "本地转发（无需账号）"}]
+        # 前端把「启动代理」放在启动器会话之后，这里给一个本地直连会话，不注入客户端
+        self.launchers: list[dict[str, str]] = [{"key": "local", "name": "本地直连（不注入客户端）"}]
+        self.armed: bool = False
+        self.selected_role: str | None = "local"
         self.proxy = None  # proxy.RelayProxy
         self.proxy_instances: list[dict[str, Any]] = []
         self.allow_resource_packs = True
         self.proxy_mode = "full-detach"
         self.network_logging = False
         self.shutting_down = False
-        self.phase = "就绪"
+        self.phase = "idle"
         self.message = "本地转发已就绪。"
         self._log("info", "OpenCakeTools Python 后端已启动。")
 
@@ -105,6 +110,18 @@ class AppState:
             self.selected_key = key
             self._log("info", f"已选择服务器：{server.name}")
 
+    def prepare_launcher(self, key: str) -> None:
+        with self.lock:
+            if key and all(item["key"] != key for item in self.launchers):
+                raise ValueError("没有这个启动器会话。")
+            self.armed = True
+            self._log("info", "已准备本地直连会话：只做端口转发，不注入客户端。")
+
+    def disarm_launcher(self) -> None:
+        with self.lock:
+            self.armed = False
+            self._log("info", "已解除本地直连会话。")
+
     def select_role(self, key: str) -> None:
         with self.lock:
             self.selected_role = key or None
@@ -112,7 +129,7 @@ class AppState:
 
     # ---------- 代理 ----------
     def set_proxy_mode(self, mode: str) -> None:
-        if mode not in ("full-detach", "packet-forwarding"):
+        if mode not in ("full-detach", "native-launch", "package-forwarding"):
             raise ValueError("不支持的工作模式。")
         with self.lock:
             self.proxy_mode = mode
@@ -130,12 +147,16 @@ class AppState:
             self.network_logging = bool(enabled)
             self._log("info", f"网络日志：{'开启' if enabled else '关闭'}。")
 
+    @property
+    def running(self) -> bool:
+        return bool(self.proxy and self.proxy.running)
+
     def install_proxy(self, proxy) -> None:
         self.proxy = proxy
 
     def mark_running(self, address: str, server: Server) -> None:
         with self.lock:
-            self.phase = "运行中"
+            self.phase = "listening"
             self.message = f"代理已监听 {address} → {server.host}:{server.port}"
             self.proxy_instances = [
                 {
@@ -155,7 +176,7 @@ class AppState:
 
     def mark_stopped(self) -> None:
         with self.lock:
-            self.phase = "就绪"
+            self.phase = "stopped"
             self.message = "代理已停止。"
             self.proxy_instances = []
             self._log("info", self.message)
@@ -166,7 +187,7 @@ class AppState:
             server = self.find_server(self.selected_key)
             entries = sorted(self.events, key=lambda e: e["sequence"])
             return {
-                "mode": "ready",
+                "mode": "standalone",
                 "busy": None,
                 "authenticated": True,
                 "accountLabel": "本地转发（未接平台账号）",
@@ -190,15 +211,15 @@ class AppState:
                     "summary": server.summary,
                     "versions": server.versions or [str(server.port)],
                 },
-                "roles": [],
+                "roles": list(self.roles),
                 "selectedRoleKey": self.selected_role,
-                "running": bool(self.proxy and self.proxy.running),
-                "localAddress": self.proxy.address if self.proxy and self.proxy.running else None,
+                "running": self.running,
+                "localAddress": self.proxy.address if self.running else None,
                 "phase": self.phase,
                 "message": self.message,
                 "events": entries[-50:],
-                "launchers": [],
-                "armed": False,
+                "launchers": list(self.launchers),
+                "armed": self.armed,
                 "shuttingDown": self.shutting_down,
                 "accounts": [
                     {
@@ -273,3 +294,29 @@ def load_servers(path: str | None) -> list[Server]:
             )
         )
     return out
+
+
+def servers_from_target(target: str) -> list[Server]:
+    """把 ``host:port`` / ``http://host:port`` 这类命令行参数解析成一个服务器项。"""
+    raw = target.strip()
+    for prefix in ("minecraft://", "http://", "https://", "tcp://"):
+        if raw.lower().startswith(prefix):
+            raw = raw[len(prefix):]
+    raw = raw.rstrip("/")
+    if raw.count(":") == 1:
+        host, _, port_text = raw.partition(":")
+        port = int(port_text) if port_text.isdigit() else 25565
+    else:
+        host, port = raw, 25565
+    if not host:
+        raise SystemExit(f"--target 参数无效：{target!r}，应形如 mc.example.com:25565")
+    return [
+        Server(
+            key="cli-target",
+            name=host,
+            host=host,
+            port=port,
+            summary="由 --target 指定",
+            versions=[],
+        )
+    ]

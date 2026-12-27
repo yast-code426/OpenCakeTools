@@ -11,6 +11,20 @@ backend/
 └── README.md
 ```
 
+## 为什么旧版界面点不动
+
+C# 版的「启动」按钮只在 `mode == "standalone"` 时渲染，并且要求角色列表非空、`phase` 落在它认识的枚举里（`idle` / `listening` / `stopped` / `error` …）。之前的 Python 后端照抄了字段名却填了 `mode: "ready"`、`phase: "就绪"`、`roles: []`，前端于是把整块面板当成「由启动器接管」，灰掉且不画启动按钮——看起来就是完全不能用。
+
+现在的做法是不改前端、只把状态填成前端认可的值：
+
+| 字段 | 值 | 作用 |
+|---|---|---|
+| `mode` | `standalone` | 让前端走「本地代理」分支，放出启动按钮与服务器卡片 |
+| `phase` | `idle` / `listening` / `stopped` | 状态文案与圆点颜色才对得上 |
+| `roles` | `[{key: "local", name: "本地转发（无需账号）"}]` | 角色非空，启动按钮才可用 |
+| `launchers` / `armed` | 内置一个本地会话 | 界面不再卡在「代理由启动器会话管理」 |
+| `proxyMode` | `full-detach` / `native-launch` / `package-forwarding` | 前端的模式切换只有这三个值 |
+
 ## 运行
 
 ```bash
@@ -19,7 +33,10 @@ python backend/app.py                     # 随机端口，自动打开浏览器
 python backend/app.py --port 8787          # 固定端口
 python backend/app.py --config servers.json --no-browser
 python backend/app.py --frontend-dir ./src    # 指定 C# 版前端所在目录
+python backend/app.py --target 1.2.3.4:25565  # 临时指定目标服（优先于 servers.json）
 ```
+
+Windows 下直接双击仓库根的 `start.bat`：找不到 Python 会说清楚怎么装，启动失败会停住让你看错误。
 
 前端目录默认取仓库根的 `src/`，也可用环境变量 `CAKE_FRONTEND_DIR` 覆盖。启动时若找不到 `CakeTools.WebGui.index.html` 会直接报错退出，不会静默返回空白页。
 
@@ -92,6 +109,18 @@ python backend/app.py --frontend-dir ./src    # 指定 C# 版前端所在目录
 - **没有移植**账号鉴权与注入，因为那部分依赖网易官方 SDK 语义、Windows DPAPI、JNI 注入官方客户端；在 Python 里重做既不可靠，也会把仓库重新拖回“代登录 + 反作弊对抗”的定位。
 - **保留**了全部 UI 交互路径，取消的功能用 501 明确报错，而不是静默失败。
 - 原 C# 源码仍留在 `src/`，作为协议实现与字段语义的参考。
+
+## 自检
+
+```bash
+python tools/selfcheck.py
+```
+
+它会自己起一个假 MC 服务器、起后端、走完 `bootstrap → state → proxy/start → 握手/登录/压缩包 → stop` 全链路，逐项打勾。修完 bug 后先跑这个，比开游戏快。
+
+## 访问地址
+
+浏览器用 `127.0.0.1`、`localhost`、`[::1]` 访问都行，Host/Origin 校验按这三种本机写法放行；其它 Host 一律 403（防 DNS rebinding）。
 
 ## 已知问题
 

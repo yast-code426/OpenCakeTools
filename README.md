@@ -31,10 +31,23 @@ CakeTools 的开源分支。面向 Minecraft Java 版的本地代理工具，自
 
 ## 快速开始
 
+Windows：双击 `start.bat`（会自己找 Python，报错会停住不闪退）。
+
+命令行：
+
 ```bash
+./start.sh                            # Linux / macOS，等价于下面第一条
 python backend/app.py                 # 随机端口，自动打开浏览器
 python backend/app.py --port 8787     # 固定端口
-python backend/app.py --config servers.json
+python backend/app.py --target mc.example.com:25565   # 临时指定目标服，不用改配置文件
+```
+
+打开后：选服务器 → 选角色（默认已选「本地转发」）→ **启动本地代理** → 在 Minecraft 里连 `127.0.0.1:25565`（端口被占时界面会显示实际端口）。
+
+自检（不用开游戏，跑完逐项打勾）：
+
+```bash
+python tools/selfcheck.py
 ```
 
 控制台会打印 `http://127.0.0.1:<端口>/#key=…`，`#key` 是本次启动的一次性密钥，用来换取会话 Cookie（等价于原版的 `launchKey`）。
@@ -60,8 +73,9 @@ python backend/app.py --config servers.json
 | `GET /api/state` 全字段快照（与 C# `WebState` 一一对应） | ✅ |
 | 本地端口转发（握手解析 + 透明字节转发） | ✅ |
 | 服务器选择、工作模式、资源包策略、网络日志、启动/停止、退出 | ✅ |
-| 平台账号登录（网易 x19 / g79）、服务器目录、角色管理 | ❌ 501 |
-| 包转发（DLL 注入）、原生依赖、启动器桥接 | ❌ 501 |
+| 界面上的「启动本地代理」（`mode=standalone` + 内置角色/会话） | ✅ 可直接点 |
+| 平台账号登录（网易 x19 / g79）、服务器目录刷新、角色创建 | ❌ 501（界面用内置本地角色，不影响启动） |
+| 包转发（DLL 注入）、原生依赖 | ❌ 501（界面上的「白端」「包转发」会按直连处理并给出提示） |
 | 基岩版（RakNet）转发、Edition 切换、自更新 | ❌ 501 |
 
 501 返回 `{"error": "原因"}`，前端会显示在状态栏，不会白屏。未移植项的原因与取舍见 [backend/README.md](backend/README.md)。

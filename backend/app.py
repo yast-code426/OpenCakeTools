@@ -20,6 +20,7 @@ import base64
 import json
 import os
 import secrets
+import shutil
 import socket
 import sys
 import threading
@@ -28,6 +29,19 @@ from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlparse
+
+# 中文 Windows 的默认代码页可能是 437/936，直接 print 中文会 UnicodeEncodeError 闪退
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:  # noqa: BLE001 —— 老版本 Python 或非标准流忽略
+        pass
+
+if sys.version_info < (3, 9):
+    sys.exit(
+        "需要 Python 3.9 或更高版本，当前是 %d.%d。请到 https://www.python.org/downloads/ 安装后重试。"
+        % sys.version_info[:2]
+    )
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -84,9 +98,6 @@ NOT_PORTED = {
     "/api/roles/create": "角色创建依赖平台接口，Python 后端未移植。",
     "/api/roles/refresh": "角色列表依赖平台接口，Python 后端未移植。",
     "/api/servers/refresh": "服务器目录依赖平台接口，请直接编辑 servers.json。",
-    "/api/launchers/prepare": "启动器桥接与 DLL 注入未移植。",
-    "/api/launchers/refresh": "启动器桥接未移植。",
-    "/api/launchers/disarm": "启动器桥接未移植。",
     "/api/forwarding/refresh": "包转发探针依赖原生组件，未移植。",
     "/api/native/dependencies/cloud": "原生依赖下载未移植。",
     "/api/native/dependencies/choose-directory": "原生依赖目录选择未移植。",
@@ -136,11 +147,27 @@ class Backend:
 
     # ------------------------------------------------------------------
     def start_proxy(self) -> None:
+        if self.state.running:
+            raise ValueError("代理已在运行，请先停止。")
         server = self.state.find_server(self.state.selected_key)
         if server is None:
             raise ValueError("请先选择服务器。")
+        if self.state.proxy_mode != "full-detach":
+            self.state.log(
+                "warn",
+                f"当前是「{self.state.proxy_mode}」模式，需要注入官方客户端才能用；"
+                "Python 后端只做端口转发，会按直连处理。",
+            )
 
         async def boot() -> str:
+            # 先探一次目标端口，避免「监听成功但怎么连都进不去」的困惑
+            try:
+                await asyncio.wait_for(
+                    asyncio.to_thread(socket.create_connection, (server.host, server.port), 3.0), timeout=5
+                )
+            except (OSError, asyncio.TimeoutError) as exc:
+                self.state.log("warn", f"目标服务器 {server.host}:{server.port} 暂时连不上（{exc}），仍会监听本地端口。")
+
             relay = proxy_mod.RelayProxy(
                 server.host,
                 server.port,
@@ -183,6 +210,14 @@ class Handler(BaseHTTPRequestHandler):
     @property
     def address(self) -> str:
         return f"127.0.0.1:{self.backend.port}"
+
+    def _local_hosts(self) -> set[str]:
+        """浏览器可能用 127.0.0.1 / localhost / [::1] 三种写法访问，都算本机。"""
+        port = self.backend.port
+        return {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
+
+    def _local_origins(self) -> set[str]:
+        return {f"http://{host}" for host in self._local_hosts()}
 
     def _send(self, status: int, body: bytes, ctype: str, extra: dict[str, str] | None = None) -> None:
         self.send_response(status)
@@ -266,14 +301,13 @@ class Handler(BaseHTTPRequestHandler):
         self._dispatch("DELETE")
 
     def _dispatch(self, method: str) -> None:
-        host = self.headers.get("Host") or ""
-        if host != self.address:
+        host = (self.headers.get("Host") or "").strip().lower()
+        if host not in self._local_hosts():
             self._error(403, "不允许的访问地址。")
             return
-        origin = self.headers.get("Origin") or ""
+        origin = (self.headers.get("Origin") or "").rstrip("/")
         site = self.headers.get("Sec-Fetch-Site") or ""
-        base = f"http://{self.address}"
-        if (origin and origin not in (base, base + "/")) or (site and site not in ("same-origin", "none")):
+        if (origin and origin not in self._local_origins()) or (site and site not in ("same-origin", "none")):
             self._error(403, "不允许的请求来源。")
             return
 
@@ -319,7 +353,7 @@ class Handler(BaseHTTPRequestHandler):
         state = self.backend.state
 
         if path == "/api/session/bootstrap" and method == "POST":
-            if (self.headers.get("Origin") or "") not in (f"http://{self.address}", f"http://{self.address}/"):
+            if (self.headers.get("Origin") or "").rstrip("/") not in self._local_origins():
                 self._error(403, "请从工具打开的页面进入。")
                 return
             payload = self._body()
@@ -375,6 +409,12 @@ class Handler(BaseHTTPRequestHandler):
             state.set_resource_packs(bool(self._body().get("allowServerResourcePacks", True)))
         elif path == "/api/diagnostics/network-logging":
             state.set_network_logging(bool(self._body().get("enabled", False)))
+        elif path == "/api/launchers/prepare":
+            state.prepare_launcher(str(self._body().get("key") or "local"))
+        elif path == "/api/launchers/refresh":
+            pass
+        elif path == "/api/launchers/disarm":
+            state.disarm_launcher()
         elif path == "/api/proxy/start":
             self.backend.start_proxy()
         elif path == "/api/proxy/stop":
@@ -404,6 +444,7 @@ def main() -> None:
     parser.add_argument("--config", default=os.path.join(HERE, "servers.json"), help="服务器配置文件")
     parser.add_argument("--no-browser", action="store_true", help="不自动打开浏览器")
     parser.add_argument("--frontend-dir", default=FRONTEND_DIR, help="前端资源目录，默认 ../src（C# 版原文件）")
+    parser.add_argument("--target", help="临时指定目标服务器，形如 host:port 或 http://host:port，优先于配置文件")
     parser.add_argument("--version", default="1.0.0")
     args = parser.parse_args()
 
@@ -414,13 +455,34 @@ def main() -> None:
             "请从仓库根目录运行，或用 --frontend-dir 指向包含 CakeTools.WebGui.* 的目录。"
         )
 
+    if not os.path.exists(args.config):
+        example = os.path.join(HERE, "servers.example.json")
+        if os.path.exists(example):
+            shutil.copyfile(example, args.config)
+            print(f"[提示] 没有配置文件，已从示例生成：{args.config}")
+            print("       请把里面的 host/port 改成你的服务器地址（或用 --target 直接指定）。")
+
     servers = state_mod.load_servers(args.config)
+    if args.target:
+        servers = state_mod.servers_from_target(args.target)
+
+    if not args.target:
+        for item in servers:
+            if item.host in ("127.0.0.1", "localhost"):
+                print(f"[注意] 目标写的是本机 {item.host}:{item.port}，示例配置没改就进不了服：")
+                print(f"       编辑 {args.config}，或启动时加 --target 你的服务器地址:端口")
+
     port = args.port or free_port()
     launch_key = secrets.token_urlsafe(18)
     backend = Backend(servers, args.version, launch_key, port)
 
     handler = type("BoundHandler", (Handler,), {"backend": backend})
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    try:
+        httpd = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    except OSError as exc:
+        raise SystemExit(
+            f"端口 {port} 无法监听（{exc}）。换一个端口：python backend/app.py --port 8888"
+        )
     httpd.daemon_threads = True
     backend.server = httpd
 
@@ -429,6 +491,7 @@ def main() -> None:
     print(f"  控制台：{url}")
     print(f"  服务器：{len(servers)} 个（{args.config}）")
     print(f"  前端：{os.path.relpath(FRONTEND_DIR, HERE)}（C# 版原文件，未做改动）")
+    print(f"  也可以打开：http://localhost:{port}/#key={launch_key}")
     print("  Ctrl+C 退出")
     if not args.no_browser:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
